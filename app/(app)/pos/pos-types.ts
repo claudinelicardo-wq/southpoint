@@ -13,6 +13,22 @@ export interface CartItem {
   notes: string;
 }
 
+/**
+ * The signed-in cashier's most recent completed sale, as the POS needs it to
+ * ring the same items up again ("Repeat last").
+ */
+export interface LastOrder {
+  orderNumber: string;
+  items: {
+    product_id: string;
+    product_name: string;
+    variant_id: string | null;
+    qty: number;
+    notes: string | null;
+    option_ids: string[];
+  }[];
+}
+
 export interface CartDiscount {
   type: "percent" | "fixed" | "senior" | "pwd" | "manual" | "comp" | "loyalty";
   value: number; // 0-1 for percent/manual, pesos for fixed, points for loyalty

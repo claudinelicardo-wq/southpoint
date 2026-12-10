@@ -11,6 +11,22 @@ import type {
 } from "@/lib/catalog-types";
 import { redirect } from "next/navigation";
 import { POSScreen, type PaymentMethod, type OpenTab, type CustomerLite } from "./pos-screen";
+import type { LastOrder } from "./pos-types";
+
+interface LastOrderRow {
+  order_number: string;
+  order_items:
+    | {
+        product_id: string;
+        product_name: string;
+        variant_id: string | null;
+        qty: number | string;
+        notes: string | null;
+        created_at: string;
+        order_item_modifiers: { option_id: string | null }[] | null;
+      }[]
+    | null;
+}
 
 export const metadata = { title: "POS" };
 
@@ -27,7 +43,10 @@ export default async function POSPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   // The dashboard's "Scan & sell" shortcut links to /pos?scan=1.
-  const startWithScan = (await searchParams).scan === "1";
+  const params = await searchParams;
+  const startWithScan = params.scan === "1";
+  // ...and "Repeat last" links to /pos?repeat=last.
+  const startWithRepeat = params.repeat === "last";
   const session = await getSession();
   if (!session) redirect("/login");
   if (!can(session.permissions, session.profile.role, "pos.sell")) {
@@ -49,10 +68,11 @@ export default async function POSPage({
   let taxConfig: Record<string, unknown> = {};
   let loyaltyConfig: Record<string, unknown> = {};
   let gcashQrImage: string | null = null;
+  let lastOrder: LastOrder | null = null;
 
   if (!session.preview) {
     const supabase = await createClient();
-    const [c, p, v, g, o, pg, inv, pm, tabs, cust, shift, tax, receipt, loyalty] = await Promise.all([
+    const [c, p, v, g, o, pg, inv, pm, tabs, cust, shift, tax, receipt, loyalty, last] = await Promise.all([
       supabase.from("categories").select("*").is("archived_at", null).order("sort_order"),
       supabase.from("products").select("*").is("archived_at", null).order("name"),
       supabase.from("product_variants").select("*").order("sort_order"),
@@ -75,6 +95,16 @@ export default async function POSPage({
       supabase.from("settings").select("value").eq("key", "tax").single(),
       supabase.from("settings").select("value").eq("key", "receipt").single(),
       supabase.from("settings").select("value").eq("key", "loyalty").single(),
+      supabase
+        .from("orders")
+        .select(
+          "order_number, order_items(product_id, product_name, variant_id, qty, notes, created_at, order_item_modifiers(option_id))",
+        )
+        .eq("status", "completed")
+        .eq("created_by", session.profile.id)
+        .order("completed_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
     ]);
     categories = c.data ?? [];
     products = p.data ?? [];
@@ -92,6 +122,24 @@ export default async function POSPage({
       points_balance: Number(row.loyalty_accounts?.points_balance ?? 0),
     }));
     shiftId = shift.data?.id ?? null;
+    if (last.data) {
+      const row = last.data as unknown as LastOrderRow;
+      lastOrder = {
+        orderNumber: row.order_number,
+        items: [...(row.order_items ?? [])]
+          .sort((a, b) => a.created_at.localeCompare(b.created_at))
+          .map((i) => ({
+            product_id: i.product_id,
+            product_name: i.product_name,
+            variant_id: i.variant_id,
+            qty: Number(i.qty),
+            notes: i.notes,
+            option_ids: (i.order_item_modifiers ?? [])
+              .map((m) => m.option_id)
+              .filter((id): id is string => id !== null),
+          })),
+      };
+    }
     shiftOpenedAt = shift.data?.opened_at ?? null;
     taxConfig = (tax.data?.value ?? {}) as Record<string, unknown>;
     loyaltyConfig = (loyalty.data?.value ?? {}) as Record<string, unknown>;
@@ -120,6 +168,8 @@ export default async function POSPage({
       canCreateProduct={can(session.permissions, session.profile.role, "catalog.manage")}
       preview={session.preview}
       startWithScan={startWithScan}
+      startWithRepeat={startWithRepeat}
+      lastOrder={lastOrder}
     />
   );
 }
