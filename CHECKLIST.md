@@ -86,10 +86,30 @@ tests/manual QA pass — not merely when the page renders.
 - [x] Seed-data removal script (`scripts/remove-seed.sql`, tested + idempotent)
 - [x] docs/DEPLOYMENT.md (GitHub + Supabase + Vercel + first-owner bootstrap +
       backup/recovery + staff user guide)
-- [ ] Responsive review (tablet POS, mobile management, desktop reports)
-- [ ] PWA manifest + install icons; offline cart persistence (localStorage restore done)
+- [~] Responsive review — phone/tablet navigation (bottom tab bar) and dashboard done
+      (#2–#4); tablet POS and desktop reports still to review
+- [x] PWA manifest + install icons — South Point logo as home-screen (192/512 + padded
+      maskable), apple-touch and favicon icons (#1)
+- [~] Offline — unsent cart survives refresh/crash (localStorage); no service worker, so
+      the app itself doesn't load offline
+
+## Phase 11 — Dashboard & mobile polish (Tingi-inspired, Dec 2026)
+- [x] App icon: South Point bubble-letter logo on home screens and browser tab (#1)
+- [x] Dashboard sales card: today's sales as one hero number with orders, average order
+      and est. profit; change vs. the same time yesterday, spelled out Up/Down (#2)
+- [x] Dashboard shortcuts with icons, permission-filtered: Scan & sell, Repeat last, Tabs,
+      Add product, Kitchen / Bar, Inventory, Reports, Shifts (#2, #5)
+- [x] `/pos?scan=1` opens the barcode scanner on arrival (#2)
+- [x] Stock alerts folded into one tappable row (low / out / expiring / waste) that
+      expands in place, with a link to Inventory (#3)
+- [x] Bottom tab bar on phones/tablets: Home, Tabs, raised Sell, Reports, More (opens the
+      full menu); slots fall back by permission; hidden on the POS (#4)
+- [x] Repeat last order: POS button + dashboard shortcut re-add the cashier's previous
+      sale at today's prices, skipping and naming anything no longer on sale (#5)
+- [ ] Check on real devices with real data — Repeat last after a real sale; tab bar on an
+      iPhone with a home indicator
 
 ## External blockers (need owner action)
-- [ ] Create GitHub repository (no `gh` CLI installed / not authenticated)
+- [x] Create GitHub repository (`claudinelicardo-wq/southpoint`)
 - [ ] Create Supabase cloud project (`supabase login` not done on this machine)
-- [ ] Create Vercel project (no `vercel` CLI installed)
+- [x] Create Vercel project — deploys `main` to production and each PR to a preview
