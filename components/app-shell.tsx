@@ -10,7 +10,21 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Wordmark } from "./wordmark";
-import { LogOut, Menu, Wifi, WifiOff } from "lucide-react";
+import {
+  Boxes,
+  ChartColumn,
+  ChefHat,
+  Clock,
+  Ellipsis,
+  House,
+  LogOut,
+  Menu,
+  ReceiptText,
+  ShoppingCart,
+  Wifi,
+  WifiOff,
+  type LucideIcon,
+} from "lucide-react";
 
 const SECTION_LABELS: Record<NavItem["section"], string> = {
   operate: "Operate",
@@ -51,12 +65,16 @@ export function AppShell({
   const online = useOnline();
   const drawerRef = useRef<HTMLElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
 
   // Mobile drawer: lock scroll, move focus in, close on Escape, and return
   // focus to the trigger when it closes.
   useEffect(() => {
     if (!mobileOpen) return;
-    const trigger = menuBtnRef.current; // stable node; focus returns here on close
+    // Focus returns to whichever control opened the drawer: the header menu
+    // button or the tab bar's More button.
+    const trigger =
+      document.activeElement === moreBtnRef.current ? moreBtnRef.current : menuBtnRef.current;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     drawerRef.current?.focus();
@@ -85,6 +103,36 @@ export function AppShell({
     }
     return [...grouped.entries()];
   }, [nav]);
+
+  // Phone/tablet bottom tab bar: Home, a busy operations page, a raised Sell
+  // button, a reporting page, and More (opens the full drawer). Slots fall
+  // back to the next page the user can open. Hidden on the POS itself, which
+  // has its own floating order bar in the same spot.
+  const tabBar = useMemo(() => {
+    const hrefs = new Set(nav.map((n) => n.href));
+    const pick = (opts: { label: string; href: string; icon: LucideIcon }[]) =>
+      opts.find((o) => hrefs.has(o.href));
+    return {
+      left: [
+        { label: "Home", href: "/dashboard", icon: House },
+        pick([
+          { label: "Tabs", href: "/tabs", icon: ReceiptText },
+          { label: "Kitchen", href: "/kds", icon: ChefHat },
+        ]),
+      ].filter((t) => t !== undefined),
+      sell: hrefs.has("/pos"),
+      right: [
+        pick([
+          { label: "Reports", href: "/reports", icon: ChartColumn },
+          { label: "Inventory", href: "/inventory", icon: Boxes },
+          { label: "Shifts", href: "/shifts", icon: Clock },
+        ]),
+      ].filter((t) => t !== undefined),
+    };
+  }, [nav]);
+  const showTabBar = !(pathname === "/pos" || pathname.startsWith("/pos/"));
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
+  const tabCount = tabBar.left.length + tabBar.right.length + (tabBar.sell ? 1 : 0) + 1;
 
   async function signOut() {
     if (isSupabaseConfigured) {
@@ -186,7 +234,7 @@ export function AppShell({
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-cream/90 px-4 py-3 backdrop-blur lg:px-8">
           <button
             ref={menuBtnRef}
-            className="rounded-lg p-2 text-roast hover:bg-sand lg:hidden"
+            className={cn("rounded-lg p-2 text-roast hover:bg-sand lg:hidden", showTabBar && "hidden")}
             onClick={() => setMobileOpen(true)}
             aria-label="Open navigation"
             aria-controls="mobile-nav"
@@ -216,8 +264,100 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 lg:px-8">{children}</main>
+        <main
+          className={cn(
+            "flex-1 px-4 py-6 lg:px-8",
+            // Leave room so the tab bar never covers the end of the page.
+            showTabBar && "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6",
+          )}
+        >
+          {children}
+        </main>
       </div>
+
+      {showTabBar && (
+        <nav
+          aria-label="Main"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+        >
+          <ul
+            className="mx-auto grid max-w-xl items-end"
+            style={{ gridTemplateColumns: `repeat(${tabCount}, minmax(0, 1fr))` }}
+          >
+            {tabBar.left.map((t) => (
+              <li key={t.href}>
+                <TabLink {...t} active={isActive(t.href)} />
+              </li>
+            ))}
+            {tabBar.sell && (
+              <li className="flex justify-center">
+                <Link
+                  href="/pos"
+                  className="tap -mt-5 flex flex-col items-center gap-1 pb-2 text-xs font-semibold text-court-deep"
+                >
+                  <span className="grid size-14 place-items-center rounded-full bg-court text-white shadow-lg ring-4 ring-paper">
+                    <ShoppingCart className="size-6" aria-hidden />
+                  </span>
+                  Sell
+                </Link>
+              </li>
+            )}
+            {tabBar.right.map((t) => (
+              <li key={t.href}>
+                <TabLink {...t} active={isActive(t.href)} />
+              </li>
+            ))}
+            <li>
+              <button
+                ref={moreBtnRef}
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                aria-controls="mobile-nav"
+                aria-expanded={mobileOpen}
+                className="flex w-full flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-xs font-medium text-latte"
+              >
+                <span className="grid h-8 w-14 place-items-center rounded-full">
+                  <Ellipsis className="size-5" aria-hidden />
+                </span>
+                More
+              </button>
+            </li>
+          </ul>
+        </nav>
+      )}
     </div>
+  );
+}
+
+function TabLink({
+  label,
+  href,
+  icon: Icon,
+  active,
+}: {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  active: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "tap flex flex-col items-center gap-1 px-1 pb-2 pt-2.5 text-xs font-medium",
+        active ? "text-court-deep" : "text-latte hover:text-roast",
+      )}
+    >
+      <span
+        className={cn(
+          "grid h-8 w-14 place-items-center rounded-full transition-colors",
+          active && "bg-court-soft",
+        )}
+      >
+        <Icon className="size-5" aria-hidden />
+      </span>
+      {label}
+    </Link>
   );
 }
