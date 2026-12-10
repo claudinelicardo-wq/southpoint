@@ -31,6 +31,7 @@ import {
   type CartItem,
   type CartState,
   type OrderType,
+  type LastOrder,
 } from "./pos-types";
 
 export interface PaymentMethod {
@@ -75,6 +76,8 @@ export function POSScreen({
   canCreateProduct,
   preview,
   startWithScan = false,
+  startWithRepeat = false,
+  lastOrder = null,
 }: {
   categories: Category[];
   products: Product[];
@@ -96,6 +99,10 @@ export function POSScreen({
   preview: boolean;
   /** Open the barcode scanner on arrival (dashboard "Scan & sell"). */
   startWithScan?: boolean;
+  /** Ring up the last sale's items on arrival (dashboard "Repeat last"). */
+  startWithRepeat?: boolean;
+  /** The signed-in cashier's most recent completed sale, if any. */
+  lastOrder?: LastOrder | null;
 }) {
   const router = useRouter();
   const orderPanelRef = useRef<HTMLDivElement>(null);
@@ -111,6 +118,11 @@ export function POSScreen({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<{ orderNumber: string; orderId: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [repeatNotice, setRepeatNotice] = useState<{
+    orderNumber: string;
+    added: number;
+    skipped: string[];
+  } | null>(null);
 
   // Restore the unsent cart after refresh/crash. This runs once on mount:
   // localStorage is unavailable during SSR, so a lazy useState initializer
@@ -128,6 +140,64 @@ export function POSScreen({
   useEffect(() => {
     if (hydrated) localStorage.setItem(CART_KEY, JSON.stringify(cart));
   }, [cart, hydrated]);
+
+  /**
+   * Add the last sale's items to the current order at today's prices. Lines
+   * whose product, size or add-ons are no longer on sale are skipped and
+   * listed, rather than rung up without them. Discounts, order type, tab and
+   * customer are not copied.
+   */
+  function repeatLastOrder() {
+    if (!lastOrder) return;
+    const skipped: string[] = [];
+    let added = 0;
+    for (const line of lastOrder.items) {
+      const product = products.find((p) => p.id === line.product_id && p.is_available);
+      const variant = line.variant_id
+        ? variants.find((v) => v.id === line.variant_id && v.is_available)
+        : null;
+      const chosen = line.option_ids.map((id) => {
+        const option = options.find((o) => o.id === id && o.is_available);
+        return option && groups.some((g) => g.id === option.group_id) ? option : undefined;
+      });
+      if (!product || variant === undefined || chosen.some((o) => o === undefined)) {
+        skipped.push(line.product_name);
+        continue;
+      }
+      const opts = chosen.filter((o) => o !== undefined);
+      pushItem({
+        key: crypto.randomUUID(),
+        product_id: product.id,
+        name: product.name,
+        kind: product.kind,
+        variant_id: variant?.id ?? null,
+        variant_name: variant?.name ?? null,
+        qty: line.qty,
+        unit_price: Number(product.price) + Number(variant?.price_delta ?? 0),
+        mod_price: opts.reduce((sum, o) => sum + Number(o.price_delta), 0),
+        modifier_option_ids: opts.map((o) => o.id),
+        modifier_names: opts.map(
+          (o) => o.name + (Number(o.price_delta) !== 0 ? ` +${Number(o.price_delta)}` : ""),
+        ),
+        notes: line.notes ?? "",
+      });
+      added += 1;
+    }
+    setSuccess(null);
+    setRepeatNotice({ orderNumber: lastOrder.orderNumber, added, skipped });
+  }
+
+  // Arriving from the dashboard's "Repeat last": wait until the saved cart is
+  // restored (or the repeat would be overwritten), add the items once, then
+  // drop ?repeat from the URL so a refresh doesn't add them again.
+  const repeatedOnArrival = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !startWithRepeat || repeatedOnArrival.current) return;
+    repeatedOnArrival.current = true;
+    repeatLastOrder();
+    router.replace("/pos");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, after hydration
+  }, [hydrated, startWithRepeat]);
 
   const stockByItem = useMemo(
     () => new Map(retailStock.map((r) => [r.id, Number(r.current_stock)])),
@@ -321,6 +391,7 @@ export function POSScreen({
     sessionStorage.removeItem("southpoint.pos.pending-key");
     const result = data as { order_id: string; order_number: string };
     setSuccess({ orderNumber: result.order_number, orderId: result.order_id });
+    setRepeatNotice(null);
     setCart(EMPTY_CART);
     setPayOpen(false);
     router.refresh();
@@ -376,6 +447,30 @@ export function POSScreen({
             </div>
           </Alert>
         )}
+        {repeatNotice && (
+          <Alert tone={repeatNotice.skipped.length > 0 ? "warning" : "success"} className="mb-3">
+            <div className="flex items-start justify-between gap-3">
+              <span>
+                {repeatNotice.added > 0 ? (
+                  <>
+                    Added {repeatNotice.added === 1 ? "1 item" : `${repeatNotice.added} items`} from{" "}
+                    <strong>{repeatNotice.orderNumber}</strong>
+                    {" at today's prices."}
+                  </>
+                ) : (
+                  <>
+                    Nothing from <strong>{repeatNotice.orderNumber}</strong> could be added.
+                  </>
+                )}
+                {repeatNotice.skipped.length > 0 &&
+                  ` No longer available: ${repeatNotice.skipped.join(", ")}.`}
+              </span>
+              <button className="shrink-0 underline" onClick={() => setRepeatNotice(null)}>
+                Dismiss
+              </button>
+            </div>
+          </Alert>
+        )}
         {success && (
           <Alert tone="success" className="mb-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -412,6 +507,17 @@ export function POSScreen({
           >
             Scan
           </Button>
+          {lastOrder && lastOrder.items.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 shrink-0"
+              title={`Add the items from ${lastOrder.orderNumber}`}
+              onClick={repeatLastOrder}
+            >
+              Repeat last
+            </Button>
+          )}
         </div>
         {scanMiss && !scanOpen && (
           <Alert tone="warning" className="mb-3">

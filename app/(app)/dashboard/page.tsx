@@ -15,8 +15,8 @@ import {
   Minus,
   PackagePlus,
   ReceiptText,
+  RotateCcw,
   ScanBarcode,
-  ShoppingCart,
   TrendingDown,
   TrendingUp,
   type LucideIcon,
@@ -99,7 +99,9 @@ export default async function DashboardPage() {
   const navHrefs = new Set(visibleNav(profile.role, permissions).map((n) => n.href));
   const actions: { label: string; href: string; icon: LucideIcon; show: boolean }[] = [
     { label: "Scan & sell", href: "/pos?scan=1", icon: ScanBarcode, show: navHrefs.has("/pos") },
-    { label: "New sale", href: "/pos", icon: ShoppingCart, show: navHrefs.has("/pos") },
+    // Rings up the cashier's previous sale again; the POS skips anything no
+    // longer on sale and says so.
+    { label: "Repeat last", href: "/pos?repeat=last", icon: RotateCcw, show: navHrefs.has("/pos") },
     { label: "Tabs", href: "/tabs", icon: ReceiptText, show: navHrefs.has("/tabs") },
     {
       label: "Add product",
