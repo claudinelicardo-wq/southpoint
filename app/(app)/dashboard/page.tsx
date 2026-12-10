@@ -6,6 +6,20 @@ import { formatPeso, formatQty } from "@/lib/format";
 import { can, visibleNav } from "@/lib/permissions";
 import { getSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
+import {
+  Boxes,
+  ChartColumn,
+  ChefHat,
+  Clock,
+  Minus,
+  PackagePlus,
+  ReceiptText,
+  ScanBarcode,
+  ShoppingCart,
+  TrendingDown,
+  TrendingUp,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -43,6 +57,22 @@ function weekTrendDays(): string[] {
   return days;
 }
 
+/**
+ * Sales total for yesterday up to the same time of day as now, so the hero
+ * card compares like with like instead of a part day against a full one.
+ */
+function yesterdaySoFar(orders: { total: unknown; completed_at: unknown }[]): number {
+  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", dateStyle: "short" });
+  const cutoff = Date.now() - DAY_MS;
+  const yesterday = fmt.format(new Date(cutoff));
+  let total = 0;
+  for (const o of orders) {
+    const at = new Date(o.completed_at as string);
+    if (at.getTime() <= cutoff && fmt.format(at) === yesterday) total += Number(o.total);
+  }
+  return total;
+}
+
 /** Date (YYYY-MM-DD) seven days out — the "expiring soon" cutoff. */
 function expiryCutoff(): string {
   return new Date(Date.now() + 7 * DAY_MS).toISOString().slice(0, 10);
@@ -63,9 +93,24 @@ export default async function DashboardPage() {
   );
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 
-  const quickLinks = visibleNav(profile.role, permissions).filter((n) =>
-    ["/pos", "/kds", "/inventory", "/purchasing", "/reports", "/shifts"].includes(n.href),
-  );
+  // Shortcuts that start a task, then the pages people jump to most. Each one
+  // only shows if the user can open its page.
+  const navHrefs = new Set(visibleNav(profile.role, permissions).map((n) => n.href));
+  const actions: { label: string; href: string; icon: LucideIcon; show: boolean }[] = [
+    { label: "Scan & sell", href: "/pos?scan=1", icon: ScanBarcode, show: navHrefs.has("/pos") },
+    { label: "New sale", href: "/pos", icon: ShoppingCart, show: navHrefs.has("/pos") },
+    { label: "Tabs", href: "/tabs", icon: ReceiptText, show: navHrefs.has("/tabs") },
+    {
+      label: "Add product",
+      href: "/products",
+      icon: PackagePlus,
+      show: navHrefs.has("/products") && c("catalog.manage"),
+    },
+    { label: "Kitchen / Bar", href: "/kds", icon: ChefHat, show: navHrefs.has("/kds") },
+    { label: "Inventory", href: "/inventory", icon: Boxes, show: navHrefs.has("/inventory") },
+    { label: "Reports", href: "/reports", icon: ChartColumn, show: navHrefs.has("/reports") },
+    { label: "Shifts", href: "/shifts", icon: Clock, show: navHrefs.has("/shifts") },
+  ].filter((a) => a.show);
 
   // ---------------------------------------------------------------- data
   let sales: {
@@ -84,6 +129,7 @@ export default async function DashboardPage() {
   let court: CourtSession | null = null;
   let tabOptions: { id: string; name: string }[] = [];
   let trend: { day: string; total: number }[] = [];
+  let yesterdayByNow: number | null = null;
 
   if (!session.preview) {
     const supabase = await createClient();
@@ -193,6 +239,7 @@ export default async function DashboardPage() {
         if (byDay.has(d)) byDay.set(d, (byDay.get(d) ?? 0) + Number(o.total));
       }
       trend = [...byDay.entries()].map(([day, total]) => ({ day: day.slice(5), total }));
+      yesterdayByNow = yesterdaySoFar(weekOrdersRes.data ?? []);
     }
 
     if (tabsRes) {
@@ -249,33 +296,36 @@ export default async function DashboardPage() {
         description="Here's what's happening at South Point today."
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {quickLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            className="tap rounded-(--radius-card) border border-line bg-paper px-4 py-4 text-center font-medium text-roast shadow-(--shadow-card) transition-colors hover:border-court hover:text-court-deep"
-          >
-            {link.label}
-          </Link>
-        ))}
-      </div>
+      {sales && (
+        <SalesHero
+          gross={sales.gross}
+          orders={sales.orders}
+          aov={sales.aov}
+          profit={sales.gross - sales.cogs}
+          yesterdayByNow={yesterdayByNow}
+        />
+      )}
+
+      {actions.length > 0 && (
+        <nav
+          aria-label="Shortcuts"
+          className="mb-6 grid grid-cols-4 gap-2 rounded-(--radius-card) border border-line bg-paper p-2 shadow-(--shadow-card) lg:grid-cols-8"
+        >
+          {actions.map((a) => (
+            <Link
+              key={a.label}
+              href={a.href}
+              className="tap flex flex-col items-center gap-1.5 rounded-xl px-1 py-3 text-center text-xs font-medium text-roast transition-colors hover:bg-court-soft hover:text-court-deep sm:text-sm"
+            >
+              <a.icon className="size-6 text-court" aria-hidden strokeWidth={1.75} />
+              {a.label}
+            </Link>
+          ))}
+        </nav>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="space-y-4 xl:col-span-2">
-          {sales && (
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Stat label="Gross sales today" value={formatPeso(sales.gross)} />
-              <Stat label="Orders" value={String(sales.orders)} />
-              <Stat label="Average order" value={formatPeso(sales.aov)} />
-              <Stat
-                label="Est. gross profit"
-                value={formatPeso(sales.gross - sales.cogs)}
-                hint={c("reports.profit") ? `COGS ${formatPeso(sales.cogs)}` : undefined}
-              />
-            </div>
-          )}
-
           {sales && trend.length > 0 && (
             <Card>
               <CardHeader title="Last 7 days" />
@@ -429,12 +479,67 @@ export default async function DashboardPage() {
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function SalesHero({
+  gross,
+  orders,
+  aov,
+  profit,
+  yesterdayByNow,
+}: {
+  gross: number;
+  orders: number;
+  aov: number;
+  profit: number;
+  yesterdayByNow: number | null;
+}) {
+  const [whole, cents] = formatPeso(gross).split(".");
+
+  // The change is spelled out ("Up", "Down") as well as coloured, so it
+  // doesn't rely on colour alone.
+  let change: { text: string; icon: LucideIcon } | null = null;
+  if (yesterdayByNow !== null && (gross > 0 || yesterdayByNow > 0)) {
+    if (yesterdayByNow === 0) {
+      change = { text: "No sales by this time yesterday", icon: TrendingUp };
+    } else {
+      const pct = Math.round(((gross - yesterdayByNow) / yesterdayByNow) * 100);
+      change =
+        pct > 0
+          ? { text: `Up ${pct}% vs. this time yesterday`, icon: TrendingUp }
+          : pct < 0
+            ? { text: `Down ${Math.abs(pct)}% vs. this time yesterday`, icon: TrendingDown }
+            : { text: "Same as this time yesterday", icon: Minus };
+    }
+  }
+
   return (
-    <div className="rounded-(--radius-card) border border-line bg-paper px-4 py-3 shadow-(--shadow-card)">
-      <p className="text-xs text-latte">{label}</p>
-      <p className="mt-0.5 text-xl font-semibold text-espresso">{value}</p>
-      {hint && <p className="text-xs text-latte">{hint}</p>}
-    </div>
+    <section
+      aria-label="Today's sales"
+      className="relative mb-4 overflow-hidden rounded-(--radius-card) bg-court px-5 py-5 text-cream shadow-(--shadow-card) sm:px-6"
+    >
+      <div aria-hidden className="pointer-events-none absolute -right-12 -top-16 size-48 rounded-full bg-cream/10" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-20 right-16 size-36 rounded-full bg-cream/[0.07]" />
+
+      <p className="relative text-sm font-medium text-cream/85">Today&apos;s sales</p>
+      <p className="relative mt-1 font-display font-semibold tracking-tight">
+        <span className="text-5xl">{whole}</span>
+        {cents && <span className="text-2xl text-cream/80">.{cents}</span>}
+      </p>
+      {change && (
+        <p className="relative mt-1 flex items-center gap-1.5 text-sm text-cream/90">
+          <change.icon className="size-4" aria-hidden />
+          {change.text}
+        </p>
+      )}
+
+      <ul className="relative mt-4 flex flex-wrap gap-2 text-sm">
+        <HeroChip>{orders === 1 ? "1 order" : `${orders} orders`}</HeroChip>
+        <HeroChip>Avg {formatPeso(aov)}</HeroChip>
+        <HeroChip>Est. profit {formatPeso(profit)}</HeroChip>
+      </ul>
+    </section>
   );
+}
+
+function HeroChip({ children }: { children: React.ReactNode }) {
+  return <li className="rounded-full bg-cream/15 px-3 py-1 font-medium">{children}</li>;
 }

@@ -21,7 +21,13 @@ interface CustomerRow {
   loyalty_accounts: { points_balance: number } | null;
 }
 
-export default async function POSPage() {
+export default async function POSPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  // The dashboard's "Scan & sell" shortcut links to /pos?scan=1.
+  const startWithScan = (await searchParams).scan === "1";
   const session = await getSession();
   if (!session) redirect("/login");
   if (!can(session.permissions, session.profile.role, "pos.sell")) {
@@ -113,6 +119,7 @@ export default async function POSPage() {
       canManualDiscount={can(session.permissions, session.profile.role, "pos.discount.manual")}
       canCreateProduct={can(session.permissions, session.profile.role, "catalog.manage")}
       preview={session.preview}
+      startWithScan={startWithScan}
     />
   );
 }
