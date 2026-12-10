@@ -8,6 +8,7 @@ import { getSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import {
   Boxes,
+  ChevronRight,
   ChartColumn,
   ChefHat,
   Clock,
@@ -124,6 +125,7 @@ export default async function DashboardPage() {
   let lowStock: { id: string; name: string; current_stock: number; reorder_level: number; base_unit: string }[] = [];
   let expiring: { name: string; expires_at: string; qty_remaining: number }[] = [];
   let wasteToday = 0;
+  let lowStockCount = 0;
   let topSellers: { name: string; qty: number; revenue: number }[] = [];
   let payables = 0;
   let court: CourtSession | null = null;
@@ -255,9 +257,9 @@ export default async function DashboardPage() {
 
     if (inventoryRes) {
       const [{ data: items }, { data: batches }, { data: waste }] = inventoryRes;
-      lowStock = (items ?? [])
-        .filter((i) => Number(i.current_stock) <= Number(i.reorder_level))
-        .slice(0, 8);
+      const low = (items ?? []).filter((i) => Number(i.current_stock) <= Number(i.reorder_level));
+      lowStockCount = low.length;
+      lowStock = low.slice(0, 8);
       expiring = (batches ?? []).map((b) => ({
         name: (b.inventory_items as unknown as { name: string } | null)?.name ?? "",
         expires_at: b.expires_at as string,
@@ -322,6 +324,15 @@ export default async function DashboardPage() {
             </Link>
           ))}
         </nav>
+      )}
+
+      {c("inventory.view") && (
+        <StockLine
+          lowStock={lowStock}
+          lowStockCount={lowStockCount}
+          expiring={expiring}
+          wasteToday={wasteToday}
+        />
       )}
 
       <div className="grid gap-4 xl:grid-cols-3">
@@ -412,56 +423,6 @@ export default async function DashboardPage() {
             </Card>
           )}
 
-          {c("inventory.view") && (
-            <Card>
-              <CardHeader title="Stock alerts" />
-              <CardBody>
-                {lowStock.length === 0 && expiring.length === 0 ? (
-                  <p className="text-sm text-latte">All stock levels look healthy.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {lowStock.length > 0 && (
-                      <ul className="space-y-1">
-                        {lowStock.map((i) => (
-                          <li key={i.id} className="flex items-center justify-between text-sm">
-                            <Link href={`/inventory/${i.id}`} className="text-roast hover:text-court-deep">
-                              {i.name}
-                            </Link>
-                            <Badge tone={Number(i.current_stock) <= 0 ? "danger" : "warning"}>
-                              {Number(i.current_stock) <= 0
-                                ? "Out"
-                                : `${formatQty(i.current_stock)} ${i.base_unit}`}
-                            </Badge>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {expiring.length > 0 && (
-                      <div>
-                        <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-latte">
-                          Expiring soon
-                        </p>
-                        <ul className="space-y-1">
-                          {expiring.map((b, i) => (
-                            <li key={i} className="flex items-center justify-between text-sm">
-                              <span className="text-roast">{b.name}</span>
-                              <span className="text-xs text-amber">{b.expires_at}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {wasteToday > 0 && (
-                  <p className="mt-3 border-t border-line pt-2 text-sm text-roast">
-                    Waste today: <span className="font-medium text-danger">{formatPeso(wasteToday)}</span>
-                  </p>
-                )}
-              </CardBody>
-            </Card>
-          )}
-
           {c("purchasing.view") && payables > 0 && (
             <Card>
               <CardHeader title="Supplier payables" />
@@ -542,4 +503,112 @@ function SalesHero({
 
 function HeroChip({ children }: { children: React.ReactNode }) {
   return <li className="rounded-full bg-cream/15 px-3 py-1 font-medium">{children}</li>;
+}
+
+/**
+ * Stock alerts folded into a single line ("3 items running low ›"). Tapping it
+ * opens the list in place, with a link through to Inventory.
+ */
+function StockLine({
+  lowStock,
+  lowStockCount,
+  expiring,
+  wasteToday,
+}: {
+  lowStock: { id: string; name: string; current_stock: number; reorder_level: number; base_unit: string }[];
+  lowStockCount: number;
+  expiring: { name: string; expires_at: string; qty_remaining: number }[];
+  wasteToday: number;
+}) {
+  const outCount = lowStock.filter((i) => Number(i.current_stock) <= 0).length;
+  const parts: string[] = [];
+  if (lowStockCount > 0) {
+    parts.push(lowStockCount === 1 ? "1 item running low" : `${lowStockCount} items running low`);
+  }
+  if (expiring.length > 0) parts.push(`${expiring.length} expiring soon`);
+  const healthy = parts.length === 0;
+
+  const row =
+    "flex w-full items-center gap-3 rounded-(--radius-card) border border-line bg-paper px-4 py-3 shadow-(--shadow-card)";
+  const icon = (
+    <span
+      className={`grid size-9 shrink-0 place-items-center rounded-full ${
+        healthy ? "bg-grass-soft text-grass-deep" : outCount > 0 ? "bg-danger-soft text-danger" : "bg-amber-soft text-amber"
+      }`}
+    >
+      <Boxes className="size-5" aria-hidden />
+    </span>
+  );
+  const subline =
+    outCount > 0 || wasteToday > 0 ? (
+      <span className="block text-sm text-latte">
+        {outCount > 0 && <span className="font-medium text-danger">{outCount} out of stock</span>}
+        {outCount > 0 && wasteToday > 0 && " · "}
+        {wasteToday > 0 && (
+          <>
+            Waste today: <span className="font-medium text-danger">{formatPeso(wasteToday)}</span>
+          </>
+        )}
+      </span>
+    ) : null;
+
+  if (healthy) {
+    return (
+      <Link href="/inventory" className={`tap mb-6 ${row} transition-colors hover:border-court`}>
+        {icon}
+        <span className="flex-1">
+          <span className="block font-medium text-roast">Stock levels look healthy</span>
+          {subline}
+        </span>
+        <ChevronRight className="size-5 text-latte" aria-hidden />
+      </Link>
+    );
+  }
+
+  return (
+    <details className="group mb-6">
+      <summary
+        className={`tap ${row} cursor-pointer list-none transition-colors hover:border-court group-open:rounded-b-none [&::-webkit-details-marker]:hidden`}
+      >
+        {icon}
+        <span className="flex-1">
+          <span className="block font-medium text-roast">{parts.join(" · ")}</span>
+          {subline}
+        </span>
+        <ChevronRight className="size-5 text-latte transition-transform group-open:rotate-90" aria-hidden />
+      </summary>
+      <div className="space-y-3 rounded-b-(--radius-card) border border-t-0 border-line bg-paper px-4 py-3 shadow-(--shadow-card)">
+        {lowStock.length > 0 && (
+          <ul className="space-y-1">
+            {lowStock.map((i) => (
+              <li key={i.id} className="flex items-center justify-between text-sm">
+                <Link href={`/inventory/${i.id}`} className="text-roast hover:text-court-deep">
+                  {i.name}
+                </Link>
+                <Badge tone={Number(i.current_stock) <= 0 ? "danger" : "warning"}>
+                  {Number(i.current_stock) <= 0 ? "Out" : `${formatQty(i.current_stock)} ${i.base_unit}`}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+        {expiring.length > 0 && (
+          <div>
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-latte">Expiring soon</p>
+            <ul className="space-y-1">
+              {expiring.map((b, i) => (
+                <li key={i} className="flex items-center justify-between text-sm">
+                  <span className="text-roast">{b.name}</span>
+                  <span className="text-xs text-amber">{b.expires_at}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Link href="/inventory" className="inline-block text-sm font-medium text-court-deep underline">
+          {lowStockCount > lowStock.length ? `See all ${lowStockCount} in Inventory` : "Open Inventory"}
+        </Link>
+      </div>
+    </details>
+  );
 }
