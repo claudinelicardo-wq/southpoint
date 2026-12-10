@@ -74,6 +74,7 @@ export function POSScreen({
   canManualDiscount,
   canCreateProduct,
   preview,
+  startWithScan = false,
 }: {
   categories: Category[];
   products: Product[];
@@ -93,6 +94,8 @@ export function POSScreen({
   canManualDiscount: boolean;
   canCreateProduct: boolean;
   preview: boolean;
+  /** Open the barcode scanner on arrival (dashboard "Scan & sell"). */
+  startWithScan?: boolean;
 }) {
   const router = useRouter();
   const orderPanelRef = useRef<HTMLDivElement>(null);
@@ -149,7 +152,7 @@ export function POSScreen({
     return map;
   }, [retailStock, products]);
 
-  const [scanOpen, setScanOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(startWithScan);
   const [scanAutoAdd, setScanAutoAdd] = useState(true);
   const [scanResult, setScanResult] = useState<{ product: Product; addedAt: number } | null>(null);
   const [scanMiss, setScanMiss] = useState<string | null>(null);
